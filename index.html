@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Korb-Kalkulation 3D</title>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+
+<style>
+body {
+    margin: 0;
+    font-family: Arial;
+    background: #0f172a;
+    color: white;
+}
+
+.container { max-width: 1100px; margin: auto; padding: 20px; }
+
+.grid { display: grid; grid-template-columns: 1fr; gap: 15px; }
+
+@media (min-width: 768px) {
+    .grid { grid-template-columns: 1fr 1fr; }
+}
+
+.card {
+    background: #1e293b;
+    padding: 15px;
+    border-radius: 10px;
+}
+
+input, select {
+    width: 100%;
+    padding: 12px;
+    margin: 6px 0;
+    border-radius: 6px;
+    border: none;
+    background: #0f172a;
+    color: white;
+}
+
+button {
+    width: 100%;
+    padding: 14px;
+    background: #22c55e;
+    border: none;
+    border-radius: 8px;
+    font-weight: bold;
+}
+
+#viewer {
+    width: 100%;
+    height: 500px;
+    background: black;
+    border-radius: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1 style="text-align:center;">Korb-Kalkulation 3D</h1>
+
+<div class="grid">
+
+<div class="card">
+<h3>Eingabe</h3>
+
+<input id="teilL" type="number" placeholder="Länge (mm)">
+<input id="teilB" type="number" placeholder="Breite (mm)">
+<input id="teilH" type="number" placeholder="Höhe (mm)">
+<input id="gewicht" type="number" placeholder="Gewicht (kg)">
+
+<select id="stack">
+<option value="ja">Stapeln Ja</option>
+<option value="nein">Stapeln Nein</option>
+</select>
+
+<input id="fee" type="number" placeholder="Fee %">
+
+<button onclick="berechnen()">Berechnen</button>
+</div>
+
+<div class="card">
+<h3>Ergebnis</h3>
+<div id="ergebnis">Noch keine Berechnung</div>
+</div>
+
+<div class="card" style="grid-column: span 2;">
+<h3>3D Ansicht</h3>
+<div id="viewer"></div>
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+let scene, camera, renderer;
+let isDown = false;
+let lastX = 0;
+let lastY = 0;
+
+let rotX = 0;
+let rotY = 0;
+let zoom = 2000;
+
+function init3D() {
+
+    if (renderer) return;
+
+    const container = document.getElementById("viewer");
+
+    scene = new THREE.Scene();
+
+    camera = new THREE.PerspectiveCamera(
+        75,
+        container.clientWidth / container.clientHeight,
+        0.1,
+        10000
+    );
+
+    camera.position.set(0, 0, zoom);
+
+    renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+
+    // 🔥 LIGHT FIX (wichtig gegen Schwarz)
+    scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+
+    const light = new THREE.DirectionalLight(0xffffff, 1.8);
+    light.position.set(2000, 2000, 2000);
+    scene.add(light);
+
+    // DRAG ROTATION
+    container.addEventListener("mousedown", e => {
+        isDown = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+    });
+
+    container.addEventListener("mouseup", () => isDown = false);
+
+    container.addEventListener("mousemove", e => {
+        if (!isDown) return;
+
+        rotY += (e.clientX - lastX) * 0.01;
+        rotX += (e.clientY - lastY) * 0.01;
+
+        lastX = e.clientX;
+        lastY = e.clientY;
+    });
+
+    // 🔥 ZOOM FIX
+    container.addEventListener("wheel", e => {
+        zoom += e.deltaY * 2;
+    });
+
+    animate();
+}
+
+function animate() {
+    requestAnimationFrame(animate);
+
+    if (!camera) return;
+
+    camera.position.x = zoom * Math.sin(rotY);
+    camera.position.z = zoom * Math.cos(rotY);
+    camera.position.y = rotX * 300;
+
+    camera.lookAt(0,0,0);
+
+    renderer.render(scene, camera);
+}
+
+function berechnen() {
+
+    init3D();
+
+    let korb = [2950, 950, 1700];
+    let maxGewicht = 500;
+
+    let l = +document.getElementById("teilL").value;
+    let b = +document.getElementById("teilB").value;
+    let h = +document.getElementById("teilH").value;
+    let gewicht = +document.getElementById("gewicht").value;
+
+    let stack = document.getElementById("stack").value;
+    let fee = +document.getElementById("fee").value || 0;
+
+    if (!l || !b || !h || !gewicht) {
+        document.getElementById("ergebnis").innerHTML = "❌ Werte fehlen";
+        return;
+    }
+
+    let maxGew = Math.floor(maxGewicht / gewicht);
+
+    let x = Math.floor(korb[0] / (l + 50));
+    let y = Math.floor(korb[1] / (b + 50));
+    let z = Math.floor(korb[2] / (h + 50));
+
+    let anzahl = Math.min(maxGew, (stack === "ja") ? x*y*z : x*y);
+
+    let gesamt = anzahl * gewicht;
+    let preis = 250 / anzahl;
+    let preisFee = preis + (preis * fee / 100);
+
+    document.getElementById("ergebnis").innerHTML =
+        "Teile: " + anzahl + "<br>" +
+        "Gewicht: " + gesamt.toFixed(2) + " kg<br>" +
+        "Preis: " + preis.toFixed(2) + " €<br>" +
+        "Preis + Fee: " + preisFee.toFixed(2) + " €";
+
+    draw3D(x, y, z, anzahl, l, b, h);
+}
+
+function draw3D(x, y, z, max, l, b, h) {
+
+    // reset scene
+    while (scene.children.length > 0) {
+        scene.remove(scene.children[0]);
+    }
+
+    let scale = 0.2;
+    let count = 0;
+
+    // Korb
+    let korb = new THREE.Mesh(
+        new THREE.BoxGeometry(2950*scale,1700*scale,950*scale),
+        new THREE.MeshBasicMaterial({wireframe:true, color:0x3b82f6})
+    );
+    scene.add(korb);
+
+    let maxX = 2950 * scale / 2;
+    let maxY = 1700 * scale / 2;
+    let maxZ = 950 * scale / 2;
+
+    for (let i = 0; i < x; i++) {
+        for (let j = 0; j < y; j++) {
+            for (let k = 0; k < z; k++) {
+
+                if (count >= max) return;
+
+                let px = (i - x/2) * 120;
+                let py = (k - z/2) * 120;
+                let pz = (j - y/2) * 120;
+
+                if (Math.abs(px) > maxX || Math.abs(py) > maxY || Math.abs(pz) > maxZ)
+                    continue;
+
+                let cube = new THREE.Mesh(
+                    new THREE.BoxGeometry(l*0.2, h*0.2, b*0.2),
+                    new THREE.MeshStandardMaterial({
+                        color: 0x22c55e,
+                        roughness: 0.4,
+                        metalness: 0.1
+                    })
+                );
+
+                cube.position.set(px, py, pz);
+
+                scene.add(cube);
+                count++;
+            }
+        }
+    }
+}
+
+</script>
+
+</body>
+</html>
